@@ -34,6 +34,9 @@ STRONG_SHAKE = 0.025       # jitter 2.5x the shake mark: stabilisation leaves wo
 STRONG_WHIP = 1.5          # a frame and a half per second: nothing readable
 STRONG_SWING = (0.30, 0.30)  # (speed, consistency): a fast swing back and forth, not a drift while framing
 STRICT = os.environ.get("CHRH_SHAKE", "").strip().lower() == "strict"     # the old rule, if ever wanted
+# "Брать всё подряд" (montage --any): no shake, swing, blur or dull filtering at all — for a project of a few
+# clips where every second has to be usable; the owner decides by eye.
+ANY = False
 
 CACHE = os.path.join(os.path.dirname(HERE), "work", "motion_cache.json")
 _cache = None
@@ -152,6 +155,7 @@ def windows(name, path):
 
 def too_much(lab, m):
     """Is this camera movement too strong to use even stabilised?"""
+    if ANY: return False
     if STRICT: return lab in ("back-forth", "shaky", "whip")
     m = m or {}
     if lab == "shaky": return m.get("jitter", 0) > STRONG_SHAKE

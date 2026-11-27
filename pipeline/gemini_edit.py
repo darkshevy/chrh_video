@@ -33,7 +33,7 @@ def good_ranges(f):
     last 0.35 s (the window picker needs that much past the end of a shot)."""
     if f in _GOOD: return _GOOD[f]
     d, w = picker.windows(f)
-    bad = montage.shaky(f) + [tuple(r) for r in picker.dull(f)]
+    bad = montage.shaky(f) + ([] if motion.ANY else [tuple(r) for r in picker.dull(f)])
     out, cur = [], None
     for (t, _, _) in w:
         ok = not picker.overlap(t, t + 1.0, bad)
@@ -363,7 +363,8 @@ def plan_sig(prefix, names, photos, seconds, ordered, note):
     files = []
     for f in sorted(names): st = os.stat(build.src(f)); files.append([f, st.st_size, int(st.st_mtime)])
     for n, pth in sorted(photos.items()): st = os.stat(pth); files.append([n, st.st_size, int(st.st_mtime)])
-    raw = json.dumps([PLAN_VERSION, prefix, files, round(seconds, 1), bool(ordered), note.strip(), gemini.model()])
+    raw = json.dumps([PLAN_VERSION, prefix, files, round(seconds, 1), bool(ordered), note.strip(), gemini.model(),
+                      motion.ANY])
     return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 

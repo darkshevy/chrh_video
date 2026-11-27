@@ -360,7 +360,8 @@ def main():
 
     L = autoplan.lib(); autoplan.refresh_footage()
     C = L["clips"]
-    names = [n for n in sorted(C) if n.lower().startswith(prefix) and n in build.FILES]
+    import montage
+    names = [n for n in sorted(C) if (not prefix or montage.in_project(n, prefix)) and n in build.FILES]
     if not names: sys.exit("no clips found" + (f" starting with '{prefix}'" if prefix else ""))
 
     if "--show" in flags:
