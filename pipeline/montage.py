@@ -570,6 +570,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
 
+# Horizontal montage (--landscape): 1920x1080 for YouTube / the website when the footage is horizontal. The
+# same styles moved for the wide frame — title top centre under the phone bar, end card centred.
+LAND = False       # set by --landscape
+NOSTAB = False     # set by --nostab, and by --any: no stabilisation at all (it shook clips it could not lock)
+
+
+def frame():
+    return (1920, 1080) if LAND else (1080, 1920)
+
+
+def _land_head():
+    import re as _re
+    h = ASS_HEAD.replace("PlayResX: 1080\nPlayResY: 1920", "PlayResX: 1920\nPlayResY: 1080")
+    # style -> (font size, MarginV)
+    for name, size, mv in [("TBrand", 34, 110), ("TPart", 88, 150), ("TName", 52, 255), ("TPartS", 66, 160),
+                           ("TNameS", 42, 245), ("EndBig", 84, 0), ("EndSub", 44, 0), ("EndAddr", 38, 0),
+                           ("Phone", 40, 28)]:
+        m = _re.search(rf"^Style: {name},Arial,(\d+),(.*),(\d+),1$", h, _re.M)
+        h = h.replace(m.group(0), f"Style: {name},Arial,{size},{m.group(2)},{mv},1")
+    return h
+
+
 def make_ass(path, total, title, sub):
     """Title, phone bar and end card — the same styles and positions as the voiced videos (build.make_ass),
     all inside the Facebook 1:1 safe zone, without the captions and the music credit."""
@@ -579,11 +601,13 @@ def make_ass(path, total, title, sub):
     ev = [f"Dialogue: 2,{ts(0.15)},{ts(3.3)},TBrand,,0,0,0,,{{\\fad(300,350)}}CAR HAULER REPAIR HOUSTON",
           f"Dialogue: 2,{ts(0.25)},{ts(3.3)},{big_style},,0,0,0,,{{\\fad(300,350)}}{title}"]
     if sub: ev.append(f"Dialogue: 2,{ts(0.40)},{ts(3.3)},{sub_style},,0,0,0,,{{\\fad(300,350)}}{sub}")
-    ev += [f"Dialogue: 2,{ts(e0 + 0.1)},{ts(total + 0.1)},EndBig,,0,0,0,,{{\\fad(350,0)\\pos(540,860)}}CAR HAULER\\NREPAIR HOUSTON",
-           f"Dialogue: 2,{ts(e0 + 0.3)},{ts(total + 0.1)},EndSub,,0,0,0,,{{\\fad(350,0)\\pos(540,1075)}}CALL {build.PHONE}",
-           f"Dialogue: 2,{ts(e0 + 0.5)},{ts(total + 0.1)},EndAddr,,0,0,0,,{{\\fad(350,0)\\pos(540,1160)}}{build.ADDRESS}",
+    (bx, by), (sx, sy), (ax, ay) = (((960, 420), (960, 610), (960, 690)) if LAND else
+                                    ((540, 860), (540, 1075), (540, 1160)))
+    ev += [f"Dialogue: 2,{ts(e0 + 0.1)},{ts(total + 0.1)},EndBig,,0,0,0,,{{\\fad(350,0)\\pos({bx},{by})}}CAR HAULER\\NREPAIR HOUSTON",
+           f"Dialogue: 2,{ts(e0 + 0.3)},{ts(total + 0.1)},EndSub,,0,0,0,,{{\\fad(350,0)\\pos({sx},{sy})}}CALL {build.PHONE}",
+           f"Dialogue: 2,{ts(e0 + 0.5)},{ts(total + 0.1)},EndAddr,,0,0,0,,{{\\fad(350,0)\\pos({ax},{ay})}}{build.ADDRESS}",
            f"Dialogue: 3,{ts(0.0)},{ts(e0 + 0.2)},Phone,,0,0,0,,{{\\fad(400,300)}}CALL {build.PHONE}"]
-    open(path, "w", encoding="utf-8").write(ASS_HEAD + "\n".join(ev) + "\n")
+    open(path, "w", encoding="utf-8").write((_land_head() if LAND else ASS_HEAD) + "\n".join(ev) + "\n")
 
 
 PUSH = 0.07        # a slow push-in on key shots: 7 % closer over the shot
@@ -609,8 +633,7 @@ def render_photo(s, out):
     tmp = out[:-4] + "_src.jpg"
     cv2.imwrite(os.path.join(build.WORK, tmp), img, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
     h, w = img.shape[:2]
-    vf = (build.fit_filters() if w > h else
-          ["scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase,crop=1080:1920"])
+    vf = layout(w, h, small=False)
     if s.get("push"): vf += push_in(n)
     vf += [build.GRADE, "fps=30", "setpts=PTS-STARTPTS", "format=yuv420p"]
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", f"{s['dur'] + 0.2:.3f}",
@@ -619,13 +642,26 @@ def render_photo(s, out):
                    check=True, cwd=build.WORK)
 
 
+def layout(w, h, small=False):
+    """Source picture -> the output frame. Same orientation: fill and centre-crop. Across orientations (a
+    landscape clip in a vertical video, or the other way round): the whole picture over a blurred, darkened
+    copy of itself — a 9:16 slice of a landscape clip keeps a third of it and looked "zoomed far in"."""
+    W, H = frame()
+    if (w > h) == (W > H) and not (small and not LAND):
+        return [f"scale={W}:{H}:flags=lanczos:force_original_aspect_ratio=increase,crop={W}:{H}"]
+    if not LAND: return build.fit_filters()
+    return [f"split=2[fitbg][fitfg];[fitbg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+            f"boxblur=28:2,eq=brightness=-0.10:saturation=0.9[fitb];[fitfg]scale=-2:{H}:flags=lanczos[fitf];"
+            "[fitb][fitf]overlay=(W-w)/2:(H-h)/2"]
+
+
 def render_shot(s, out, trf):
     """One shot, 1080x1920, graded and stabilised like build.render, no audio."""
     if s.get("photo"): return render_photo(s, out)
     f = s["file"]
     n = round(s["dur"] * FPS)
     vf = []
-    stab = not (f.startswith("DJI") or "DroneDirections" in build.src(f))     # boss rule 3: drones as they are
+    stab = not (f.startswith("DJI") or "DroneDirections" in build.src(f)) and not NOSTAB   # rule 3: drones as is
     if stab:
         # a shot the camera holds still is locked like a tripod shot (no drift at all); a pan is smoothed and
         # keeps going
@@ -643,14 +679,7 @@ def render_shot(s, out, trf):
                   f":optzoom=1:zoomspeed=0.2:interpol=bicubic:maxshift={max(8, int(shift * min(build.dims(f))))}"
                   f":maxangle={0.08 if hand else 0.05}")
     w, h = build.dims(f)
-    if build.fit_mode(f) or w > h:
-        # a landscape clip shown whole over a blurred copy: a 9:16 slice of it keeps a third of the picture and
-        # looked "zoomed far in" for a whole montage
-        vf += build.fit_filters()
-    else:
-        z, cx, cy = (1.0, 0.5, 0.5)
-        vf += [f"scale=1080:1920:flags=lanczos:force_original_aspect_ratio=increase",
-               f"crop=1080:1920:'min(max(iw*{cx}-540,0),iw-1080)':'min(max(ih*{cy}-960,0),ih-1920)'"]
+    vf += layout(w, h, small=build.fit_mode(f))
     if s.get("push"):
         # only where the camera holds still: a push on a pan stacks two movements and looks restless
         try: hold = motion.span(f, build.src(f), s["tin"], s["tin"] + s["dur"])[0] == "static"
@@ -706,7 +735,7 @@ def render(prefix, shots, title, sub):
         render_shot(s, f"{d}/{i:02d}.mp4", f"{d}/{i:02d}.trf")
         names.append(f"{d}/{i:02d}.mp4")
     # the end card's black: its own piece, encoded like the shots so the concat stays a straight copy
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=black:s=1080x1920:r={FPS}",
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c=black:s={frame()[0]}x{frame()[1]}:r={FPS}",
                     "-frames:v", str(round(END * FPS)), "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
                     "-pix_fmt", "yuv420p", "-g", "30", f"{d}/end.mp4"], check=True, cwd=build.WORK)
     names.append(f"{d}/end.mp4")
@@ -740,9 +769,17 @@ def main():
         try: seconds = float(sys.argv[sys.argv.index("--seconds") + 1])
         except Exception: sys.exit("--seconds wants a number")
     dry = "--dry" in sys.argv
+    global LAND, NOSTAB
     if "--any" in sys.argv:
-        motion.ANY = True
-        print("all footage allowed: no shake / blur / dull filtering (--any)")
+        motion.ANY = NOSTAB = True
+        print("all footage allowed: no shake / blur / dull filtering, no stabilisation (--any)")
+    if "--nostab" in sys.argv: NOSTAB = True
+    if "--landscape" in sys.argv:
+        LAND = True; print("horizontal video 1920x1080 (--landscape)")
+    # run as a script this file is __main__, while gemini_edit renders through the imported module "montage"
+    # — a second copy with its own globals; the switches must reach that one too
+    import montage as _m
+    _m.LAND, _m.NOSTAB = LAND, NOSTAB
     import gemini
     use_gemini = bool(gemini.key()) and "--claude" not in sys.argv     # the model that watches the video
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()

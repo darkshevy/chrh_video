@@ -275,7 +275,8 @@ def main():
     akey = os.environ.get("ANTHROPIC_API_KEY", "").strip()
 
     montage = "_montage_" in os.path.basename(video).lower()   # title, phone bar and end card are already in it
-    land = "--landscape" in sys.argv and not montage            # 1920x1080 result for horizontal posts
+    # 1920x1080 result for horizontal posts; a horizontal montage (montage --landscape) is laid out wide already
+    land = ("--landscape" in sys.argv and not montage) or (montage and probe(video)[0] > probe(video)[1])
     D0 = duration(video)
     D = D0 if montage else D0 + END_CARD                       # a hand edit gets the black end card added
     room = D - START - END_CARD - 0.2

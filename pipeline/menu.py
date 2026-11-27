@@ -964,7 +964,9 @@ def step_montage(st):
     secs = ask(f"  {C.WH}длина ролика в секундах [30] : {C.OFF}", "30")
     if not secs.replace(".", "", 1).isdigit():
         print(f"  {C.YE}нужно число{C.OFF}"); hold(); return
-    anything = yes_no("брать всё подряд — не отсеивать тряску и качество?", default=False)
+    anything = yes_no("брать всё подряд — не отсеивать тряску и качество (и без стабилизации)?", default=False)
+    wide = yes_no("горизонтальный ролик 1920×1080 (для YouTube и сайта)?", default=False)
+    nostab = not anything and yes_no("без стабилизации (если она добавляет дёрганье)?", default=False)
 
     cur["prefix"] = prefix
     cur.setdefault("notes", {})[prefix] = note
@@ -974,7 +976,7 @@ def step_montage(st):
         if run("describe.py", prefix, "--note", note, pause=False) != 0:
             print(f"  {C.RE}описание не получилось — монтаж не собирал{C.OFF}"); hold(); return
     run("montage.py", prefix, "--seconds", secs, "--ordered" if ordered else "--unordered",
-        *(["--any"] if anything else []))
+        *(["--any"] if anything else []), *(["--landscape"] if wide else []), *(["--nostab"] if nostab else []))
 
 
 def act(ident, st):
