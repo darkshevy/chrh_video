@@ -142,8 +142,13 @@ def windows(name, path):
     return out
 
 
+# "Брать всё подряд" (montage --any): no shake / swing / blur filtering at all
+ANY = False
+
+
 def bad_ranges(name, path):
     """[(t0, t1)] the montage never uses: back-and-forth, shake, whip pans."""
+    if ANY: return []
     return [(t, t + WIN) for t, lab, _ in windows(name, path) if lab in ("back-forth", "shaky", "whip")]
 
 

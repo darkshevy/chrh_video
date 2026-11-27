@@ -85,6 +85,7 @@ SHAKE = 1.5
 
 def shaky(f):
     """[(t0, t1)] of the clip's 1-second windows that shake too hard or are smeared."""
+    if motion.ANY: return []
     d, w = picker.windows(f)
     if not w: return []
     mlim = picker.motion_ceiling(f, 20 if picker.is_drone(f) else 35)
@@ -108,7 +109,7 @@ def usable(f, rec, a, b):
     bad = [tuple(r) for r in rec.get("dull", [])] + shaky(f)
     runs, cur = [], None
     for (t, m, sh) in w:
-        ok = t >= a - 0.01 and t + 1.0 <= b + 0.01 and picker.ok_window(m, sh, th, mlim) \
+        ok = t >= a - 0.01 and t + 1.0 <= b + 0.01 and (motion.ANY or picker.ok_window(m, sh, th, mlim)) \
              and not picker.overlap(t, t + 1.0, bad)
         if ok:
             cur = [t, t + 1.0] if cur is None else [cur[0], t + 1.0]
@@ -159,6 +160,13 @@ def add_photos(cands, photos, L):
     return cands
 
 
+def in_project(name, prefix):
+    """Is this file part of the project? Exactly the project name + number: "ramp" must not take
+    rampextensionfabrication3.mp4 (a prefix match mixed another job's clips into the video)."""
+    stem = os.path.splitext(name)[0].lower()
+    return (stem.rstrip("0123456789") or stem).rstrip(" _-") == prefix.lower().rstrip(" _-")
+
+
 def find_photos(prefix):
     """name -> path of the project's photos anywhere under footage\\ (same naming as the clips)."""
     from paths import FOOTAGE
@@ -167,7 +175,7 @@ def find_photos(prefix):
         if "_contact" in dp: continue
         for f in sorted(fs):
             low = f.lower()
-            if not low.startswith(prefix): continue
+            if not in_project(f, prefix): continue
             if low.endswith(PHOTO_EXT): out.setdefault(f, os.path.join(dp, f))
             elif low.endswith((".heic", ".heif")): heic.append(f)
     if heic:
@@ -485,7 +493,7 @@ def steady(f, t, d):
     pans right and then left; this checks the shot as one stretch."""
     try: lab, _ = motion.span(f, build.src(f), t, t + d)
     except Exception: return True
-    return lab not in ("back-forth", "shaky", "whip")
+    return motion.ANY or lab not in ("back-forth", "shaky", "whip")
 
 
 def window(c, d, own):
@@ -673,6 +681,9 @@ def main():
         try: seconds = float(sys.argv[sys.argv.index("--seconds") + 1])
         except Exception: sys.exit("--seconds wants a number")
     dry = "--dry" in sys.argv
+    if "--any" in sys.argv:
+        motion.ANY = True
+        print("all footage allowed: no shake / blur filtering (--any)")
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key: sys.exit('no API key. In PowerShell:  $env:ANTHROPIC_API_KEY = "sk-ant-..."')
 
@@ -681,14 +692,14 @@ def main():
     # Every clip of the project is used. The auto-tagger switches clips off on a guess ("outdoor painting",
     # "someone else's edit") and those guesses kept throwing out good footage; for a montage of one job the
     # shop's own clips are the material. Kept off: a clip switched off by hand, and a file that cannot be read.
-    back = [n for n in sorted(C) if n.lower().startswith(prefix) and n in build.FILES and not C[n].get("enabled")
+    back = [n for n in sorted(C) if in_project(n, prefix) and n in build.FILES and not C[n].get("enabled")
             and not C[n].get("manual") and not str(C[n].get("reason", "")).startswith(("could not", "error"))]
     if back:
         for n in back:
             C[n]["auto_reason"] = C[n].get("reason", ""); C[n].update(enabled=True, reason="")
             print(f"switched back on: {n} (the auto-tagger had it off: {C[n]['auto_reason'] or 'no reason'})")
         autoplan.save_lib(L); L = autoplan.apply_lib(); C = L["clips"]
-    names = [n for n in sorted(C) if n.lower().startswith(prefix) and C[n].get("enabled") and n in build.FILES]
+    names = [n for n in sorted(C) if in_project(n, prefix) and C[n].get("enabled") and n in build.FILES]
     if not names: sys.exit(f"no enabled clips starting with '{prefix}' — scan and describe them first (menu step 1)")
     note = ""
     try: note = json.load(open(CURRENT, encoding="utf-8")).get("notes", {}).get(prefix, "")

@@ -964,6 +964,7 @@ def step_montage(st):
     secs = ask(f"  {C.WH}длина ролика в секундах [30] : {C.OFF}", "30")
     if not secs.replace(".", "", 1).isdigit():
         print(f"  {C.YE}нужно число{C.OFF}"); hold(); return
+    anything = yes_no("брать всё подряд — не отсеивать тряску и качество?", default=False)
 
     cur["prefix"] = prefix
     cur.setdefault("notes", {})[prefix] = note
@@ -971,7 +972,8 @@ def step_montage(st):
     # describes only what is new or was described with another note; costs nothing for a known project
     if run("describe.py", prefix, "--note", note, pause=False) != 0:
         print(f"  {C.RE}описание не получилось — монтаж не собирал{C.OFF}"); hold(); return
-    run("montage.py", prefix, "--seconds", secs, "--ordered" if ordered else "--unordered")
+    run("montage.py", prefix, "--seconds", secs, "--ordered" if ordered else "--unordered",
+        *(["--any"] if anything else []))
 
 
 def act(ident, st):
